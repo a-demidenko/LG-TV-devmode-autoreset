@@ -1,112 +1,74 @@
-/**
- * Cloudflare Worker для автоматического сброса режима разработчика на LG телевизорах
- * 
- * Как использовать:
- * 1. Добавьте переменные окружения в панели управления Cloudflare Workers:
- *    - TOKEN_TV1, TOKEN_TV2, TOKEN_TV3 и т.д. с токенами сессий ваших телевизоров
- * 2. Настройте триггер по расписанию для автоматического запуска
- * 3. Или вызовите вручную через HTTP-запрос к вашему воркеру
- */
+// Renews the LG webOS TV Developer Mode session on a schedule (Cron Trigger).
+// Every env variable whose name starts with TOKEN_TV holds one TV session token.
+// HTTP requests only report the configuration; they never call LG.
 
-/**
- * @typedef {Object} TokenItem
- * @property {string} name - Имя переменной окружения
- * @property {string} token - Токен телевизора
- */
-
-/**
- * @typedef {Object} ResetResult
- * @property {string} tv - Имя телевизора
- * @property {number} [status] - HTTP статус ответа
- * @property {string} [statusText] - Текст статуса ответа
- * @property {string} [error] - Сообщение об ошибке
- * @property {boolean} success - Флаг успешности операции
- */
+const RESET_URL = 'https://developer.lge.com/secure/ResetDevModeSession.dev';
+const REQUEST_TIMEOUT_MS = 15000;
 
 export default {
-  /**
-   * Обработчик HTTP-запросов для ручного запуска сброса
-   * @param {Request} request - Входящий HTTP-запрос
-   * @param {Object} env - Переменные окружения воркера
-   * @returns {Promise<Response>} JSON-ответ с результатами операций
-   */
   async fetch(request, env) {
-    // Получаем все токены из переменных окружения
-    const tokens = this.getTokensFromEnv(env);
-    
-    // Выполняем сброс для всех телевизоров
-    const results = await this.resetAllTVs(tokens);
-
-    // Возвращаем результаты в формате JSON
-    return new Response(JSON.stringify(results, null, 2), {
-      headers: { 'Content-Type': 'application/json' }
-    });
+    return Response.json(
+      { ok: true, configured_tvs: getTvTokens(env).length, reset_performed: false },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   },
 
-  /**
-   * Обработчик запланированных событий для автоматического запуска по расписанию
-   * @param {Object} event - Событие планировщика
-   * @param {Object} env - Переменные окружения воркера
-   * @param {Object} ctx - Контекст выполнения
-   * @returns {Promise<void>} Ничего не возвращает
-   */
-  async scheduled(event, env, ctx) {
-    console.log(`Запланированное событие запущено в: ${event.scheduledTime}`);
-    
-    // Получаем все токены из переменных окружения
-    const tokens = this.getTokensFromEnv(env);
-    
-    // Выполняем сброс для всех телевизоров
-    const results = await this.resetAllTVs(tokens);
-    
-    console.log('Результаты сброса:', JSON.stringify(results));
-  },
-
-  /**
-   * Получает все токены телевизоров из переменных окружения
-   * @param {Object} env - Переменные окружения воркера
-   * @returns {TokenItem[]} Массив токенов
-   */
-  getTokensFromEnv(env) {
-    // Ищем все переменные окружения, начинающиеся с "TOKEN_TV"
-    return Object.keys(env)
-      .filter(key => key.startsWith('TOKEN_TV'))
-      .map(key => ({
-        name: key,
-        token: env[key]
-      }))
-      .filter(item => item.token); // Исключаем пустые токены
-  },
-
-  /**
-   * Выполняет сброс режима разработчика для всех телевизоров
-   * @param {TokenItem[]} tokenItems - Массив объектов с токенами
-   * @returns {Promise<ResetResult[]>} Результаты операций для каждого телевизора
-   */
-  async resetAllTVs(tokenItems) {
-    let results = [];
-
-    for (const item of tokenItems) {
-      const url = `https://developer.lge.com/secure/ResetDevModeSession.dev?sessionToken=${item.token}`;
-      try {
-        console.log(`Сброс режима разработчика для ${item.name}...`);
-        const response = await fetch(url, { method: 'GET' });
-        results.push({
-          tv: item.name,
-          status: response.status,
-          statusText: response.statusText,
-          success: response.status === 200
-        });
-      } catch (error) {
-        console.error(`Ошибка при сбросе ${item.name}:`, error);
-        results.push({
-          tv: item.name,
-          error: error.message,
-          success: false
-        });
-      }
+  async scheduled(controller, env) {
+    const tvTokens = getTvTokens(env);
+    if (tvTokens.length === 0) {
+      throw new Error('No TOKEN_TV* secrets configured');
     }
 
-    return results;
-  }
+    const results = await Promise.all(tvTokens.map(resetDevModeSession));
+    console.log(JSON.stringify({ scheduledTime: controller.scheduledTime, results }));
+
+    const failedCount = results.filter(result => !result.success).length;
+    if (failedCount > 0) {
+      // An uncaught exception marks this Cron run as failed in Workers metrics.
+      throw new Error(`Developer Mode renewal failed for ${failedCount} of ${results.length} TVs`);
+    }
+  },
 };
+
+// The name is trimmed only for matching, so a secret saved as " TOKEN_TV5" is still found.
+function getTvTokens(env) {
+  return Object.keys(env)
+    .filter(name => name.trim().startsWith('TOKEN_TV') && typeof env[name] === 'string')
+    .map(name => ({ name: name.trim(), token: env[name].trim() }))
+    .filter(tvToken => tvToken.token);
+}
+
+// LG answers JSON like {"result":"success","errorCode":"200","errorMsg":"..."}.
+// Success = HTTP 2xx and result "success". Only fixed categories are logged:
+// text coming from LG or from an exception may contain the token.
+async function resetDevModeSession({ name, token }) {
+  try {
+    const resetUrl = `${RESET_URL}?sessionToken=${encodeURIComponent(token)}`;
+    const response = await fetch(resetUrl, {
+      redirect: 'manual', // never send the token on to another URL
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    let lgAnswer;
+    try {
+      lgAnswer = await response.json();
+    } catch (error) {
+      if (error?.name !== 'SyntaxError') throw error; // timeout or broken connection while reading the body
+      return { tv: name, status: response.status, success: false, error: 'invalid_json' };
+    }
+    const success = response.ok && lgAnswer?.result === 'success';
+    return {
+      tv: name,
+      status: response.status,
+      success,
+      ...(success ? {} : { error: 'lg_rejected', errorCode: toSafeCode(lgAnswer?.errorCode) }),
+    };
+  } catch (error) {
+    return { tv: name, success: false, error: error?.name === 'TimeoutError' ? 'timeout' : 'network' };
+  }
+}
+
+// LG error codes are short numbers; anything else is dropped rather than logged.
+function toSafeCode(value) {
+  const code = String(value ?? '');
+  return /^\d{1,6}$/.test(code) ? code : null;
+}

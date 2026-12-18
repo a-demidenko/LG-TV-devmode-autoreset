@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+*.log
+.DS_Store
+.env*
+.dev.vars*
+
+# Internal workspace notes — kept locally, not published
+CLAUDE.md
+log.md
+backups/

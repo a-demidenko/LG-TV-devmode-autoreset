@@ -1,0 +1,19 @@
+{
+  "name": "lg-tv-devmode-reset",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Cloudflare Worker that renews the LG webOS TV Developer Mode session on a schedule",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev --test-scheduled",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

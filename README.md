@@ -1,104 +1,94 @@
-# LG TV Developer Mode Reset Worker | Сброс режима разработчика для телевизоров LG
+<div align="center">
 
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
+# LG TV Developer Mode — автопродление
+
+Cloudflare Worker по расписанию продлевает сессию режима разработчика на телевизорах LG webOS без root.
+
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/workers/)
 [![LG webOS](https://img.shields.io/badge/LG-webOS-A50034?logo=lg&logoColor=white)](https://webostv.developer.lge.com/)
-[![JavaScript](https://img.shields.io/badge/JavaScript-ES6-F7DF1E?logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A simple Cloudflare Worker that automatically resets the developer mode counter on NON-rooted LG TVs.
+🇷🇺 **Русский** · 🇬🇧 [English](README.en.md) · 🇨🇳 [中文](README.zh-CN.md)
 
-**Language**: [🇬🇧 English](#English) | [🇷🇺 Русский](#Русский)
-
-## Table of Contents
-
-- [Overview](#overview)
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [How It Works](#how-it-works)
-
-## English
-
-### Overview
-
-LG TVs have a developer mode that expires after a certain period. This Cloudflare Worker automates resetting the developer mode counter, preventing expiration. Useful for NON-rooted LG TVs running custom applications.
-
-### Installation
-
-1. Create a new [Cloudflare Worker](https://dash.cloudflare.com/) .
-2. Copy the code from [src/worker.js](src/worker.js) into the worker.
-3. Configure environment variables for your TV tokens. You can use the [dev-manager-desktop](https://github.com/webosbrew/dev-manager-desktop/releases/latest) program to obtain the tokens.
-4. Set a schedule for the worker to run.
-
-### Configuration
-
-Add environment variables in this format:
-
-- `TOKEN_TV1`: Session token for the first TV.
-- `TOKEN_TV2`: Session token for the second TV.
-
-Name these variables starting with `TOKEN_TV`.
-
-In the worker settings, set when to execute the cron job.
-
-Cron
-```
-0 0 * * *
-```
-Schedule: Every night
-
-### How It Works
-
-The worker:
-
-1. Retrieves TV tokens from environment variables.
-2. Sends a request to the LG developer mode reset URL for each token.
-3. Processes requests in parallel.
-
-Access the main functionality at:
-```
-https://developer.lge.com/secure/ResetDevMode.dev?sessionToken={YOUR_TOKEN}
-```
+</div>
 
 ---
 
-## Русский
+Режим разработчика LG включается на ограниченное время. Когда время сессии кончается, после перезагрузки телевизор
+выключает режим и удаляет приложения, установленные в нём ([документация LG](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)).
+Воркер раз в неделю вызывает тот же запрос, что кнопка *Extend* в приложении Developer Mode, — для всех телевизоров сразу.
 
-### Обзор
+## Как работает
 
-Телевизоры LG имеют режим разработчика, который истекает через определенный период. Этот Cloudflare Worker автоматизирует сброс счетчика режима разработчика, предотвращая его истечение. Полезно для НЕрутованных телевизоров LG с пользовательскими приложениями.
+- **По расписанию (Cron)** — для каждой переменной `TOKEN_TV*` запрос
+  `GET https://developer.lge.com/secure/ResetDevModeSession.dev?sessionToken=<токен>`, все телевизоры параллельно,
+  тайм-аут 15 с.
+- **Успех** — HTTP 2xx и в ответе `"result": "success"`. Хоть один отказ или нет ни одного токена — запуск Cron
+  завершается ошибкой и виден в метриках воркера.
+- **Журнал** — по каждому телевизору: имя переменной, HTTP-статус, категория ошибки (`lg_rejected`, `invalid_json`,
+  `timeout`, `network`). Токены и текст ответов в журнал не пишутся.
+- **HTTP-запрос к воркеру** только показывает настройку и ничего не продлевает:
 
-### Установка
+  ```json
+  { "ok": true, "configured_tvs": 3, "reset_performed": false }
+  ```
 
-1. Создайте новый [Cloudflare Worker](https://dash.cloudflare.com/) .
-2. Скопируйте код из [src/worker.js](src/worker.js) в воркер.
-3. Настройте переменные окружения для токенов ваших телевизоров. Вы можете использовать программу [dev-manager-desktop](https://github.com/webosbrew/dev-manager-desktop/releases/latest) для получения токенов.
-4. Настройте расписание запуска воркера.
+## Что понадобится
 
-### Настройка
+1. **Режим разработчика на телевизоре** — приложение *Developer Mode* из LG Content Store и аккаунт
+   [LG Developer](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app).
+2. **Токен сессии каждого телевизора.** Способы:
+   - терминал в [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop): `cat /var/luna/preferences/devmode_enabled`;
+   - [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-introduction), где `tv` — имя устройства из `ares-setup-device`:
+     `ares-novacom --device tv --run "cat /var/luna/preferences/devmode_enabled"`.
+3. **Приложения для установки** — по желанию:
+   - [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) — установка `.ipk` на телевизор без root;
+   - [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) — неофициальный каталог приложений для webOS;
+   - каталог приложений сообщества — [webosbrew.org](https://www.webosbrew.org/).
 
-Добавьте переменные окружения в следующем формате:
+## Выкладка
 
-- `TOKEN_TV1`: Токен сессии для первого телевизора.
-- `TOKEN_TV2`: Токен сессии для второго телевизора.
+### 1. Панель Cloudflare
 
-Назовите переменные, начиная с `TOKEN_TV`.
+1. *Workers & Pages → Create* → *Hello World* → имя `lg-tv-devmode-reset` → *Deploy*.
+2. *Edit code* → вставить [`worker.js`](worker.js) → *Deploy*.
+3. *Settings → Variables and Secrets* → для каждого телевизора секрет `TOKEN_TV1`, `TOKEN_TV2`, … (тип **Secret**).
+4. *Settings → Triggers → Cron Triggers* → *Add* → например `1 21 * * sun` (воскресенье, 21:01 UTC).
 
-В настройках воркера установите расписание выполнения задания.
+Выкладка из Git перезаписывает правки, сделанные в панели.
 
-Cron
+### 2. Wrangler
+
+Node.js 22.19+. `account_id` в [`wrangler.toml`](wrangler.toml) — свой или удалить строку.
+
+```bash
+git clone https://github.com/a-demidenko/LG-TV-devmode-autoreset.git
+cd LG-TV-devmode-autoreset
+npm ci
+npx wrangler login
+npx wrangler secret put TOKEN_TV1      # и так для каждого телевизора
+npx wrangler deploy                    # Cron берётся из wrangler.toml
 ```
-0 0 * * *
-```
-Расписание: Каждый день
 
-### Принцип работы
+### 3. GitHub Actions
 
-Воркер:
+[`deploy.yml`](.github/workflows/deploy.yml) при push в `main` запускает тесты и `wrangler deploy`, если изменены
+`worker.js`, `wrangler.toml`, `package.json` или `package-lock.json`. Нужен секрет репозитория `CLOUDFLARE_API_TOKEN`
+(шаблон токена **Edit Cloudflare Workers**). Ручной запуск: *Actions → Run workflow*, только из `main`. Секреты `TOKEN_TV*` задаются
+один раз в Cloudflare; выкладка их сохраняет.
 
-1. Получает токены телевизоров из переменных окружения.
-2. Отправляет запрос на URL сброса режима разработчика LG для каждого токена.
-3. Обрабатывает запросы параллельно.
+## Проверка
 
-Основная функциональность доступна по адресу:
-```
-https://developer.lge.com/secure/ResetDevMode.dev?sessionToken={ВАШ_ТОКЕН}
-```
+- Тесты (без сети, `fetch` подменён): `npm test`.
+- Адрес воркера в браузере — `configured_tvs` равно числу телевизоров.
+- Результат продления — *Workers & Pages → lg-tv-devmode-reset → Observability → Logs* после запуска Cron.
+
+## Ограничения
+
+- Неофициальный способ: тот же запрос делает webOS Dev Manager, но LG может изменить его без предупреждения.
+- Режим разработчика нужно включить на телевизоре вручную; воркер только продлевает уже идущую сессию.
+- Если режим разработчика включён заново, токен может смениться — обновите секрет.
+
+## Лицензия
+
+[MIT](LICENSE)

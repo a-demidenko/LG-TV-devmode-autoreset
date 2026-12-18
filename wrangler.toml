@@ -1,0 +1,13 @@
+name = "lg-tv-devmode-reset"
+main = "worker.js"
+account_id = "daf5cb28dfef9d3b8b583e5f7a8982c3"
+compatibility_date = "2025-03-03"
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["1 21 * * sun"]
+
+# Workers Logs keep the result of each Cron run (TV name, status, error category; never tokens).
+[observability]
+enabled = true
