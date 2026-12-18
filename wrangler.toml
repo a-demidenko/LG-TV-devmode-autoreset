@@ -8,6 +8,9 @@ preview_urls = false
 [triggers]
 crons = ["1 21 * * sun"]
 
+[placement]
+mode = "smart"
+
 # Workers Logs keep the result of each Cron run (TV name, status, error category; never tokens).
 [observability]
 enabled = true
