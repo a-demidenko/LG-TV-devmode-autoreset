@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/banner.webp" alt="LG-TV-devmode-autoreset" width="100%">
+
 # LG TV Developer Mode — auto-renewal
 
 A Cloudflare Worker that renews the Developer Mode session on non-rooted LG webOS TVs on a schedule.

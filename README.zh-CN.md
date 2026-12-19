@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/banner.webp" alt="LG-TV-devmode-autoreset" width="100%">
+
 # LG TV 开发者模式 —— 自动续期
 
 按计划为未 root 的 LG webOS 电视续期开发者模式会话的 Cloudflare Worker。

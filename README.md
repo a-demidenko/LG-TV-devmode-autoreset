@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/banner.webp" alt="LG-TV-devmode-autoreset" width="100%">
+
 # LG TV Developer Mode — автопродление
 
 Cloudflare Worker по расписанию продлевает сессию режима разработчика на телевизорах LG webOS без root.
